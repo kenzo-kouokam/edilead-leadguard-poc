@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LeadGuard : contrôle qualité et livraison des leads</title>
+<meta name="description" content="Prototype réalisé par Enzo Kouokam pour Edilead : contrôle qualité des leads avant livraison, routage API, reporting du lundi. Données fictives.">
+<meta name="theme-color" content="#273038">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 4 6v9c0 7.5 5 12.8 12 15 7-2.2 12-7.5 12-15V6z' fill='%23e30613'/%3E%3Cpath d='m10 16 4 4 8-8' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body>
+
+<header class="entete">
+  <div class="entete-haut">
+    <div class="marque">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 6v9c0 7.5 5 12.8 12 15 7-2.2 12-7.5 12-15V6z" fill="#e30613"/><path d="m10 16 4 4 8-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div style="min-width:0">
+        <div class="marque-titre">LeadGuard</div>
+        <div class="marque-sous">Contrôle qualité et livraison des leads · Prototype réalisé par Enzo Kouokam pour Edilead</div>
+      </div>
+    </div>
+    <div class="entete-actions">
+      <button class="btn btn-demo" id="btn-demo" type="button">
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9-5.5z" fill="currentColor"/></svg>
+        <span>Lancer la démo</span>
+      </button>
+    </div>
+  </div>
+  <nav class="onglets" role="tablist" aria-label="Écrans">
+    <button class="onglet" role="tab" aria-selected="true" data-ecran="controle" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+      Contrôle
+    </button>
+    <button class="onglet" role="tab" aria-selected="false" data-ecran="livraison" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h12"/><path d="m12 6 6 6-6 6"/><path d="M20 4v16"/></svg>
+      Livraison
+    </button>
+    <button class="onglet" role="tab" aria-selected="false" data-ecran="reporting" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>
+      Reporting
+    </button>
+    <button class="onglet" role="tab" aria-selected="false" data-ecran="feuille" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7 6h10"/><path d="m6 8 5 8"/><path d="m18 8-5 8"/></svg>
+      Feuille de route
+    </button>
+  </nav>
+</header>
+
+<main>
+
+<!-- ================= ÉCRAN 1 : CONTRÔLE ================= -->
+<section class="ecran actif" id="ecran-controle" role="tabpanel">
+  <div class="ecran-titre">
+    <div>
+      <h2>Contrôle qualité avant livraison</h2>
+      <p id="controle-intro">Chaque lead passe 7 règles avant de partir chez le client. Résultat : un score de 0 à 100 et un statut OK, À vérifier ou Rejeté, avec la raison.</p>
+    </div>
+    <div class="actions">
+      <label class="btn" for="import-csv">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 16V4"/><path d="m6 10 6 6 6-6"/><path d="M4 20h16"/></svg>
+        Importer un CSV
+      </label>
+      <input type="file" id="import-csv" accept=".csv,text/csv" class="visuellement-cache">
+      <a class="btn" href="data/leads_demo.csv" download>Modèle CSV</a>
+      <button class="btn btn-sombre" id="btn-analyser" type="button">Relancer l'analyse</button>
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis-controle"></div>
+
+  <div class="carte" id="carte-seuil">
+    <div class="seuil">
+      <div>
+        <div class="carte-titre" style="margin-bottom:4px">
+          <h3>Score minimum pour « OK »</h3>
+        </div>
+        <div class="seuil-val"><span id="seuil-val">70</span><span style="font-size:1rem;color:var(--texte-3)"> / 100</span></div>
+        <input type="range" id="seuil" min="40" max="100" step="5" value="70" aria-label="Score minimum pour OK">
+        <div class="seuil-echelle"><span>40 : permissif</span><span>100 : strict</span></div>
+      </div>
+      <div class="seuil-texte">
+        <p><strong>Monter le seuil réduit les faux positifs</strong> (un lead livré mais mauvais, donc un litige), au prix de quelques bons leads mis en vérification.</p>
+        <p style="margin-top:6px" id="seuil-effet"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="carte">
+    <div class="carte-titre">
+      <h3>Les 7 règles de contrôle</h3>
+      <span class="aide">Cliquez sur une règle pour filtrer le tableau.</span>
+    </div>
+    <div class="regles" id="regles"></div>
+  </div>
+
+  <div class="carte">
+    <div class="carte-titre">
+      <h3>Leads contrôlés</h3>
+      <span class="aide" id="source-donnees"></span>
+    </div>
+    <div class="filtres">
+      <select id="f-statut" aria-label="Filtrer par statut">
+        <option value="">Tous les statuts</option>
+        <option value="OK">OK</option>
+        <option value="À vérifier">À vérifier</option>
+        <option value="Rejeté">Rejeté</option>
+      </select>
+      <select id="f-theme" aria-label="Filtrer par thématique"><option value="">Toutes les thématiques</option></select>
+      <select id="f-raison" aria-label="Filtrer par raison"><option value="">Toutes les raisons</option></select>
+      <input type="search" id="f-texte" placeholder="Rechercher (ID, nom, email, client)" aria-label="Recherche">
+      <span class="compteur" id="f-compteur"></span>
+    </div>
+    <div class="table-wrap leads">
+      <table>
+        <thead><tr>
+          <th>ID</th><th>Reçu</th><th>Thématique · client</th><th>Contact</th><th class="num">Score</th><th>Statut</th><th>Raisons</th>
+        </tr></thead>
+        <tbody id="tbody-leads"></tbody>
+      </table>
+    </div>
+    <div class="leads-cartes" id="cartes-leads"></div>
+    <div class="plus"><button class="btn" id="btn-plus" type="button">Afficher plus</button></div>
+  </div>
+</section>
+
+<!-- ================= ÉCRAN 2 : LIVRAISON ================= -->
+<section class="ecran" id="ecran-livraison" role="tabpanel">
+  <div class="ecran-titre">
+    <div>
+      <h2>Routage et livraison par API</h2>
+      <p>Les leads « OK » sont routés vers le client selon sa configuration (thématiques, zone, plafond), leurs champs sont mis au format du client, puis envoyés. Les erreurs partent en file d'attente.</p>
+    </div>
+    <div class="actions">
+      <button class="btn" id="btn-reset-livraison" type="button">Réinitialiser</button>
+      <button class="btn btn-principal" id="btn-livrer" type="button">Livrer les leads OK</button>
+    </div>
+  </div>
+
+  <div class="carte">
+    <div class="carte-titre"><h3>Clients et configuration</h3><span class="aide">Clients fictifs. Ouvrez « Correspondance des champs » pour voir le mapping.</span></div>
+    <div class="clients" id="clients"></div>
+  </div>
+
+  <div class="carte">
+    <div class="carte-titre"><h3>Envois</h3><span class="aide" id="livraison-etat">Prêt.</span></div>
+    <div class="compteurs-livraison" id="compteurs-livraison"></div>
+  </div>
+
+  <div class="grille-2 mt">
+    <div class="carte">
+      <div class="carte-titre"><h3>Journal des échanges</h3><span class="aide">Cliquez sur une ligne pour voir la requête.</span></div>
+      <div class="journal" id="journal" aria-live="polite"><div class="vide">En attente de livraison. Cliquez sur « Livrer les leads OK ».</div></div>
+    </div>
+    <div class="carte">
+      <div class="carte-titre"><h3>Requête et réponse</h3><span class="aide" id="payload-lead"></span></div>
+      <div class="payload" id="payload"><span class="titre">Le payload JSON envoyé au client s'affichera ici, après mise en correspondance des champs.</span></div>
+    </div>
+  </div>
+
+  <div class="carte mt" id="carte-reparer">
+    <div class="carte-titre"><h3>Réparer une API cassée</h3><span class="aide">Lire le code d'erreur, consulter les logs, corriger, puis rejouer la file d'attente.</span></div>
+    <div class="reparations" id="reparations"><p class="vide-msg">Aucune erreur pour l'instant. Lancez une livraison : trois pannes typiques vont apparaître (token expiré, champ renommé chez le client, serveur en panne).</p></div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn btn-sombre" id="btn-rejouer" type="button" disabled>Rejouer la file d'attente</button>
+      <span class="muted" id="file-etat" style="font-size:.88rem"></span>
+    </div>
+  </div>
+
+  <div class="grille-2 mt">
+    <div class="carte">
+      <div class="carte-titre"><h3>Créer l'API d'un nouveau client en 5 étapes</h3></div>
+      <ol class="etapes">
+        <li><b>Cadrer le besoin</b><span>Quelles données, quel format, temps réel ou par lot, quelle authentification, quel volume par jour.</span></li>
+        <li><b>Faire la correspondance des champs</b><span>Nos champs vers les leurs (ex. <code>telephone</code> → <code>phone_number</code>), avec les règles de format (+33, dates ISO).</span></li>
+        <li><b>Gérer l'authentification</b><span>Token, clé API ou OAuth2, stockés dans un coffre (identifiants n8n), jamais dans le code ; renouvellement automatique.</span></li>
+        <li><b>Faire la recette avec des leads de test</b><span>Envoyer des leads fictifs, vérifier les codes retour et l'arrivée réelle dans l'outil du client.</span></li>
+        <li><b>Mettre en production avec du monitoring</b><span>Logs, nouvelles tentatives, alerte si le taux d'erreur dépasse 5 %, documentation du connecteur.</span></li>
+      </ol>
+    </div>
+    <div class="carte">
+      <div class="carte-titre"><h3>Lire un code d'erreur</h3></div>
+      <ul class="verif-liste">
+        <li><span class="ico ico-ok">2xx</span><div><b>200 / 201 : reçu</b><br><span class="muted">Le lead est chez le client. On garde la réponse dans les logs comme preuve de livraison.</span></div></li>
+        <li><span class="ico ico-verif">400</span><div><b>Format refusé</b><br><span class="muted">Champ manquant ou renommé côté client. On corrige la correspondance, puis on rejoue.</span></div></li>
+        <li><span class="ico ico-verif">401</span><div><b>Token expiré ou invalide</b><br><span class="muted">On renouvelle le token. À automatiser pour ne plus le subir.</span></div></li>
+        <li><span class="ico ico-rejet">500</span><div><b>Panne chez le client</b><br><span class="muted">Pas de notre faute : file d'attente et nouvelles tentatives espacées (2 s, 4 s, 8 s), puis alerte.</span></div></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ÉCRAN 3 : REPORTING ================= -->
+<section class="ecran" id="ecran-reporting" role="tabpanel">
+  <div class="ecran-titre">
+    <div>
+      <h2>Reporting du lundi</h2>
+      <p id="reporting-intro">Les indicateurs de la semaine, calculés à partir du lot analysé et de l'historique des 7 semaines précédentes.</p>
+    </div>
+    <div class="actions">
+      <button class="btn" id="btn-export" type="button">Export CSV</button>
+      <button class="btn btn-principal" id="btn-rapport" type="button">Générer le rapport du lundi</button>
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis-reporting"></div>
+
+  <div class="carte" id="carte-alertes">
+    <div class="carte-titre"><h3>Alertes de la semaine</h3></div>
+    <div class="alertes" id="alertes"></div>
+  </div>
+
+  <div class="grille-2 mt">
+    <div class="carte">
+      <div class="carte-titre"><h3>Leads livrés et rejetés par thématique</h3></div>
+      <div class="graph"><canvas id="g-themes"></canvas></div>
+    </div>
+    <div class="carte">
+      <div class="carte-titre"><h3>Évolution sur 8 semaines</h3></div>
+      <div class="graph"><canvas id="g-evolution"></canvas></div>
+    </div>
+    <div class="carte">
+      <div class="carte-titre"><h3>Marge par client</h3></div>
+      <div class="graph"><canvas id="g-clients"></canvas></div>
+    </div>
+    <div class="carte">
+      <div class="carte-titre"><h3>Les 3 premières raisons de rejet</h3></div>
+      <ol class="top-raisons" id="top-raisons"></ol>
+      <div class="sous-titre">Taux de litige par thématique (semaine vs moyenne 4 sem.)</div>
+      <div class="table-wrap"><table><thead><tr><th>Thématique</th><th class="num">Semaine</th><th class="num">Moy. 4 sem.</th><th class="num">Écart</th></tr></thead><tbody id="tbody-litiges"></tbody></table></div>
+    </div>
+  </div>
+
+  <div class="carte mt" id="carte-email" hidden>
+    <div class="carte-titre"><h3>Aperçu de l'email envoyé automatiquement</h3><span class="droite"><span class="badge badge-bleu">Envoi programmé : lundi 7h00</span></span></div>
+    <div class="email" id="email"></div>
+  </div>
+
+  <p class="mention-prod">En production, ce rapport serait alimenté automatiquement par l'API HubSpot et le back-office (SQL), puis envoyé chaque lundi à 7h par n8n.</p>
+</section>
+
+<!-- ================= ÉCRAN 4 : FEUILLE DE ROUTE ================= -->
+<section class="ecran" id="ecran-feuille" role="tabpanel">
+  <div class="ecran-titre">
+    <div>
+      <h2>Automatisations et feuille de route</h2>
+      <p>Comment ce prototype se branche sur les outils d'Edilead : HubSpot, le back-office, les API clients et n8n.</p>
+    </div>
+  </div>
+
+  <div class="carte">
+    <div class="carte-titre"><h3>Architecture cible</h3></div>
+    <div class="flux">
+      <div class="noeud">Formulaire du site<small>site à fort trafic</small></div><span class="fleche">→</span>
+      <div class="noeud">Webhook<small>n8n, temps réel</small></div><span class="fleche">→</span>
+      <div class="noeud lg">Contrôle LeadGuard<small>7 règles, score</small></div><span class="fleche">→</span>
+      <div class="noeud">HubSpot<small>contact et propriétés</small></div><span class="fleche">→</span>
+      <div class="noeud">Routage client<small>thème, zone, plafond</small></div><span class="fleche">→</span>
+      <div class="noeud">API client<small>JSON, webhook, CSV</small></div>
+    </div>
+    <div class="branche rej">
+      <div class="branche-lib">Branche rejet (depuis Contrôle LeadGuard)</div>
+      <div class="noeud rejet">Rejet ou À vérifier<small>raison enregistrée</small></div><span class="fleche">→</span>
+      <div class="noeud rejet">Requalification téléphonique<small>call center</small></div>
+    </div>
+    <div class="branche err">
+      <div class="branche-lib">Branche erreur (depuis API client)</div>
+      <div class="noeud erreur">Erreur 400 / 401 / 500</div><span class="fleche">→</span>
+      <div class="noeud erreur">File d'attente et nouvelles tentatives<small>2 s, 4 s, 8 s</small></div><span class="fleche">→</span>
+      <div class="noeud erreur">Alerte<small>email ou Slack</small></div>
+    </div>
+  </div>
+
+  <div class="carte">
+    <div class="carte-titre"><h3>Trois workflows n8n importables</h3><span class="aide">Dans n8n : menu ⋯ → Import from File.</span></div>
+    <div class="grille-3">
+      <div class="wf">
+        <div class="wf-tete"><h3>Nouveau lead</h3><code>nouveau_lead.json</code></div>
+        <div class="wf-noeuds"><span class="n t">Webhook</span>→<span class="n">Code : règles</span>→<span class="n">IF statut</span>→<span class="n">HubSpot contact</span>→<span class="n">API client</span>→<span class="n e">Erreur : Wait, Retry, Alerte</span></div>
+        <p>Contrôle et livraison en temps réel, dès que le formulaire est validé. Les rejets sont envoyés en requalification.</p>
+        <a class="btn" href="n8n/nouveau_lead.json" download>Télécharger le workflow</a>
+      </div>
+      <div class="wf">
+        <div class="wf-tete"><h3>Reporting du lundi</h3><code>reporting_lundi.json</code></div>
+        <div class="wf-noeuds"><span class="n t">Cron lundi 7h</span>→<span class="n">API HubSpot</span>+<span class="n">Postgres back-office</span>→<span class="n">Code : KPI</span>→<span class="n">Email</span></div>
+        <p>Le rapport de cet écran, sans intervention humaine : extraction, calcul des KPI, alertes, envoi.</p>
+        <a class="btn" href="n8n/reporting_lundi.json" download>Télécharger le workflow</a>
+      </div>
+      <div class="wf">
+        <div class="wf-tete"><h3>Alerte API</h3><code>alerte_api.json</code></div>
+        <div class="wf-noeuds"><span class="n t">Cron 15 min</span>→<span class="n">Postgres : taux d'erreur</span>→<span class="n">IF &gt; 5 %</span>→<span class="n e">Slack + email client</span></div>
+        <p>Être prévenu d'une API cassée avant que le client ne s'en plaigne.</p>
+        <a class="btn" href="n8n/alerte_api.json" download>Télécharger le workflow</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="carte">
+    <div class="carte-titre"><h3>Feuille de route IA</h3><span class="aide">Les données personnelles sont anonymisées avant tout envoi à un LLM.</span></div>
+    <div class="grille-2" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">
+      <div class="carte ia"><div class="ia-num">Étape 1</div><h3>Détecter les faux leads et les robots</h3><p>Un modèle entraîné sur l'historique des litiges (XGBoost ou régression logistique) donne une probabilité de litige à chaque lead, en complément des règles.</p><p class="valeur"><b>Valeur :</b> moins de litiges, seuil calé sur le coût d'un litige.</p></div>
+      <div class="carte ia"><div class="ia-num">Étape 2</div><h3>Classer la qualité automatiquement</h3><p>Le score de qualité devient appris plutôt que fixé à la main, et se recalibre chaque mois avec les retours clients.</p><p class="valeur"><b>Valeur :</b> le seuil s'ajuste par thématique et par client.</p></div>
+      <div class="carte ia"><div class="ia-num">Étape 3</div><h3>Résumer les appels de requalification</h3><p>Transcription puis résumé structuré de l'appel (projet, budget, délai), écrit directement dans les propriétés HubSpot.</p><p class="valeur"><b>Valeur :</b> du temps gagné pour le call center, des fiches plus riches.</p></div>
+      <div class="carte ia"><div class="ia-num">Étape 4</div><h3>Un assistant pour les commerciaux</h3><p>« Quels clients ont un litige en hausse ? » : l'assistant interroge les KPI agrégés, jamais les données personnelles brutes.</p><p class="valeur"><b>Valeur :</b> la réponse en 10 secondes au lieu d'un export Excel.</p></div>
+    </div>
+  </div>
+
+  <div class="carte">
+    <div class="carte-titre"><h3>RGPD et démarchage téléphonique</h3><span class="badge badge-rouge">Consentement préalable obligatoire depuis le 11 août 2026</span></div>
+    <ul class="rgpd">
+      <li><b>Base légale : le consentement</b>Case non précochée, texte clair qui nomme qui va appeler.</li>
+      <li><b>Preuve horodatée conservée</b>Horodatage, URL du formulaire, texte affiché, IP, case cochée. Règle bloquante dans LeadGuard.</li>
+      <li><b>Minimisation des données</b>On ne collecte et ne transmet que les champs utiles au client.</li>
+      <li><b>Durée de conservation limitée</b>Prospects : 3 ans maximum après le dernier contact, puis suppression ou anonymisation.</li>
+      <li><b>Droits propagés partout</b>Accès, suppression et opposition appliqués dans HubSpot et dans le back-office.</li>
+      <li><b>Accès restreints</b>Droits par rôle, tokens dans un coffre, journalisation des exports.</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <span><strong>Prototype non officiel, réalisé dans le cadre d'une candidature. Données fictives.</strong></span>
+  <span>Aucune donnée personnelle réelle : jeu généré par script (IP de documentation, domaines « .example »).</span>
+  <span class="droite">Enzo Kouokam · <a href="https://github.com/kenzo-kouokam/edilead-leadguard-poc">code source</a></span>
+</footer>
+
+<!-- Détail d'un lead -->
+<div class="voile" id="voile"></div>
+<aside class="tiroir" id="tiroir" aria-hidden="true" aria-label="Détail du lead">
+  <div class="tiroir-tete"><h3 id="tiroir-titre">Lead</h3><span id="tiroir-badge"></span><button class="fermer" id="tiroir-fermer" aria-label="Fermer" type="button">×</button></div>
+  <div class="tiroir-corps" id="tiroir-corps"></div>
+</aside>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/chart.umd.min.js"></script>
+<script src="data/leads_demo.js?v=1"></script>
+<script src="js/regles.js?v=1"></script>
+<script src="js/controle.js?v=1"></script>
+<script src="js/livraison.js?v=1"></script>
+<script src="js/reporting.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>
