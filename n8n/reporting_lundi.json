@@ -1,0 +1,173 @@
+{
+  "name": "LeadGuard : reporting du lundi",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "70a02db7-e24a-5e08-9c99-8a9f13c61787",
+      "name": "Cron : lundi 7h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Leads de la semaine écoulée (lundi → dimanche)\nSELECT l.id, l.thematique, l.client_id, l.statut, l.cout_acquisition,\n       p.prix_vente, (d.lead_id IS NOT NULL) AS livre\nFROM leads l\nJOIN prix_thematique p ON p.thematique = l.thematique\nLEFT JOIN livraisons d ON d.lead_id = l.id AND d.code_http BETWEEN 200 AND 299\nWHERE l.date_creation >= date_trunc('week', now()) - interval '7 days'\n  AND l.date_creation <  date_trunc('week', now());",
+        "options": {}
+      },
+      "id": "df0cbdf6-c610-59b3-813a-b1d56990642e",
+      "name": "Postgres : leads de la semaine",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/tickets/search",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filterGroups: [{ filters: [{ propertyName: 'hs_pipeline_stage', operator: 'EQ', value: 'litige' }, { propertyName: 'createdate', operator: 'GTE', value: $now.minus({ days: 7 }).toMillis() }] }], properties: ['thematique', 'client', 'motif_litige'], limit: 100 }) }}",
+        "options": {}
+      },
+      "id": "31249465-9d00-5fd9-97d1-5b7ff2da336e",
+      "name": "HubSpot : litiges déclarés",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "3af30daf-1cde-52f3-8444-eb5d69a399ad",
+      "name": "Fusion des sources",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Calcul des KPI de la semaine à partir du back-office (Postgres) et de HubSpot\nconst lignes = $('Postgres : leads de la semaine').all().map(i => i.json);\nconst hubspot = $('HubSpot : litiges déclarés').all().map(i => i.json);\nconst parTheme = {};\nfor (const l of lignes) {\n  const t = parTheme[l.thematique] ||= { generes: 0, livres: 0, rejetes: 0, cout: 0, ca: 0, litiges: 0 };\n  t.generes += 1;\n  t.cout += Number(l.cout_acquisition);\n  if (l.statut === 'Rejeté') t.rejetes += 1;\n  if (l.livre) { t.livres += 1; t.ca += Number(l.prix_vente); }\n}\nfor (const h of hubspot) {\n  const theme = h.properties?.thematique;\n  if (parTheme[theme]) parTheme[theme].litiges += 1;\n}\nconst tot = Object.values(parTheme).reduce((a, t) => {\n  for (const k of Object.keys(t)) a[k] = (a[k] || 0) + t[k];\n  return a;\n}, {});\nconst pct = (a, b) => (b ? (100 * a / b).toFixed(1) : '0.0');\nconst alertes = Object.entries(parTheme)\n  .filter(([, t]) => t.livres >= 5 && 100 * t.litiges / t.livres > 6)\n  .map(([th, t]) => `Taux de litige en hausse sur ${th} : ${pct(t.litiges, t.livres)} %`);\nconst resume = [\n  `${tot.generes} leads générés, ${tot.livres} livrés`,\n  `Taux de rejet : ${pct(tot.rejetes, tot.generes)} %`,\n  `CPL : ${(tot.cout / tot.generes).toFixed(2)} €`,\n  `Chiffre d'affaires : ${Math.round(tot.ca)} € · marge : ${Math.round(tot.ca - tot.cout)} € (${pct(tot.ca - tot.cout, tot.ca)} %)`,\n  `Taux de litige : ${pct(tot.litiges, tot.livres)} %`,\n];\nreturn [{ json: {\n  objet: `[LeadGuard] Reporting hebdomadaire : ${tot.livres} leads livrés, marge ${pct(tot.ca - tot.cout, tot.ca)} %`,\n  html: `<p>Bonjour,</p><ul>${resume.map(r => `<li>${r}</li>`).join('')}</ul>` +\n        (alertes.length ? `<p><b>Alertes</b></p><ul>${alertes.map(a => `<li>${a}</li>`).join('')}</ul>` : ''),\n  par_theme: parTheme,\n} }];"
+      },
+      "id": "80d1f4b1-31c3-5cb9-b6e1-b9611b001ffe",
+      "name": "Code : calcul des KPI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "reporting@entreprise.example",
+        "toEmail": "direction-commerciale@entreprise.example",
+        "subject": "={{ $json.objet }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "3848764e-b4e2-5582-a2fd-dda3cccde5c1",
+      "name": "Email : rapport du lundi",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        920,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Cron : lundi 7h": {
+      "main": [
+        [
+          {
+            "node": "Postgres : leads de la semaine",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HubSpot : litiges déclarés",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres : leads de la semaine": {
+      "main": [
+        [
+          {
+            "node": "Fusion des sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot : litiges déclarés": {
+      "main": [
+        [
+          {
+            "node": "Fusion des sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fusion des sources": {
+      "main": [
+        [
+          {
+            "node": "Code : calcul des KPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code : calcul des KPI": {
+      "main": [
+        [
+          {
+            "node": "Email : rapport du lundi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  },
+  "tags": []
+}

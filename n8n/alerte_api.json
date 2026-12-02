@@ -1,0 +1,157 @@
+{
+  "name": "LeadGuard : alerte API clients",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "7d0daa55-b965-5fed-8568-89a10ede48ce",
+      "name": "Cron : toutes les 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Taux d'erreur des livraisons par client sur les 15 dernières minutes\nSELECT c.nom AS client, c.email_technique,\n       COUNT(*) AS envois,\n       SUM(CASE WHEN d.code_http >= 400 THEN 1 ELSE 0 END) AS erreurs,\n       ROUND(100.0 * SUM(CASE WHEN d.code_http >= 400 THEN 1 ELSE 0 END) / COUNT(*), 1) AS taux_erreur,\n       MODE() WITHIN GROUP (ORDER BY d.code_http) FILTER (WHERE d.code_http >= 400) AS code_principal\nFROM livraisons d\nJOIN clients c ON c.id = d.client_id\nWHERE d.envoye_le >= now() - interval '15 minutes'\nGROUP BY c.nom, c.email_technique\nHAVING COUNT(*) >= 5;",
+        "options": {}
+      },
+      "id": "6fec584a-f194-51e3-a2ef-b09a1c48c14b",
+      "name": "Postgres : taux d'erreur par client",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "6082c773-0a68-4d84-86b7-306d481bb80f",
+              "leftValue": "={{ Number($json.taux_erreur) }}",
+              "rightValue": 5,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6a668847-25b6-5c8f-bf9f-24e665a73d57",
+      "name": "IF : taux d'erreur > 5 %",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#alertes-livraison",
+          "mode": "name"
+        },
+        "text": "=:warning: API {{ $json.client }} : {{ $json.taux_erreur }} % d'erreurs sur 15 min ({{ $json.erreurs }}/{{ $json.envois }}), code principal {{ $json.code_principal }}. 401 = token, 400 = format, 500 = panne client.",
+        "otherOptions": {}
+      },
+      "id": "43fe0971-b93f-580b-9ec8-d98e52d4c1f2",
+      "name": "Slack : alerte interne",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "integrations@entreprise.example",
+        "toEmail": "={{ $json.email_technique }}",
+        "subject": "=Incident de réception des leads ({{ $json.code_principal }})",
+        "emailFormat": "text",
+        "text": "=Bonjour,\n\nNous constatons {{ $json.taux_erreur }} % d'erreurs ({{ $json.code_principal }}) sur votre point de réception depuis 15 minutes. Les leads concernés sont conservés en file d'attente et seront renvoyés automatiquement dès le retour à la normale.\n\nL'équipe intégrations",
+        "options": {}
+      },
+      "id": "ea721e18-bc31-5527-9502-705893e794ad",
+      "name": "Email : prévenir le client",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        400
+      ]
+    }
+  ],
+  "connections": {
+    "Cron : toutes les 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Postgres : taux d'erreur par client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres : taux d'erreur par client": {
+      "main": [
+        [
+          {
+            "node": "IF : taux d'erreur > 5 %",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF : taux d'erreur > 5 %": {
+      "main": [
+        [
+          {
+            "node": "Slack : alerte interne",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email : prévenir le client",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  },
+  "tags": []
+}

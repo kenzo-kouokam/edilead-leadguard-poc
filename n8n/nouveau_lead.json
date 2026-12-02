@@ -1,0 +1,338 @@
+{
+  "name": "LeadGuard : nouveau lead (contrôle, HubSpot, livraison)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "leadguard/nouveau-lead",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "2c2c01eb-e323-564e-acf1-e43df3927838",
+      "name": "Webhook : nouveau lead",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "7af5e237-cc5c-5a13-9487-2929e7397d3a"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Requête paramétrée ($1, $2, $3) : pas de concaténation, donc pas d'injection SQL\n-- Le lead a-t-il déjà été livré à ce client dans les 30 jours ?\nSELECT EXISTS (\n  SELECT 1 FROM leads l JOIN livraisons d ON d.lead_id = l.id AND d.code_http BETWEEN 200 AND 299\n  WHERE l.client_cible = $1\n    AND (lower(l.email) = lower($2) OR l.telephone_normalise = $3)\n    AND l.date_creation >= now() - interval '30 days'\n) AS deja_livre_30j;",
+        "options": {
+          "queryReplacement": "={{ [$json.body.client_cible, $json.body.email, $json.body.telephone] }}"
+        }
+      },
+      "id": "8e8797d5-485c-5964-8ac7-ef83b2961198",
+      "name": "Postgres : doublon 30 jours",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Webhook : nouveau lead').first().json.body;\nreturn [{ json: { ...lead, deja_livre_30j: $input.first().json.deja_livre_30j } }];"
+      },
+      "id": "84e16523-aa8c-5dc7-9a88-4108010cde1d",
+      "name": "Fusion lead + doublon",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// LeadGuard : les 7 règles de contrôle (même logique que le prototype web, js/regles.js)\nconst JETABLES = ['yopmail.com','mailinator.com','10minutemail.com','guerrillamail.com','trashmail.com','jetable.org'];\nconst ROBOTS = ['test','azerty','qwerty','aaaa','xxx','qsdf','toto','asdf'];\nconst ZONES = { 'Client Immo A': ['75','77','78','91','92','93','94','95'] }; // à lire depuis le back-office en production\n\nfunction normTel(t) {\n  t = String(t || '').replace(/[\\s.\\-()]/g, '');\n  if (t.startsWith('+33')) t = '0' + t.slice(3);\n  if (!/^0[1-79]\\d{8}$/.test(t)) return null;\n  return '+33' + t.slice(1);\n}\n\nreturn $input.all().map(item => {\n  const l = item.json.body || item.json;\n  const raisons = [];\n  let score = 100;\n  const add = (code, niveau, texte, pts) => { raisons.push({ code, niveau, texte }); score -= pts; };\n\n  const email = String(l.email || '').trim().toLowerCase();\n  if (!/^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/.test(email)) add('email', 'bloquant', 'Email invalide', 45);\n  else if (JETABLES.includes(email.split('@')[1])) add('email', 'bloquant', 'Email jetable', 45);\n\n  const tel = normTel(l.telephone);\n  if (!tel) add('telephone', 'bloquant', 'Téléphone invalide', 40);\n  else if (/^\\+33[1-59]/.test(tel)) add('telephone_fixe', 'penalite', 'Téléphone fixe', 10);\n\n  // Doublon : vérifié par le nœud Postgres en amont (champ deja_livre_30j renvoyé par le back-office)\n  if (l.deja_livre_30j) add('doublon', 'bloquant', 'Doublon sur 30 jours pour ce client', 50);\n\n  const c = l.consentement || {};\n  const manque = [];\n  if (!c.horodatage) manque.push('horodatage');\n  if (!c.url_formulaire) manque.push('URL');\n  if (!c.texte_affiche) manque.push('texte affiché');\n  if (c.case_cochee !== true) manque.push('case non cochée');\n  if (manque.length) add('consentement', 'bloquant', 'Consentement incomplet : ' + manque.join(', '), 60);\n  else if (!c.ip) add('ip', 'penalite', 'IP non capturée', 15);\n\n  const ageH = (Date.now() - new Date(l.date_creation).getTime()) / 3600000;\n  if (ageH > 48) add('fraicheur', 'verifier', 'Lead de plus de 48 h', 25);\n  else if (ageH > 24) add('fraicheur_24', 'penalite', 'Lead de plus de 24 h', 10);\n\n  const t = Number(l.temps_remplissage_sec);\n  const absurde = [l.prenom, l.nom].some(n => ROBOTS.includes(String(n || '').toLowerCase()));\n  if (t < 3 || absurde) add('robot', 'bloquant', 'Robot suspect', 55);\n  else if (t < 10) add('rapide', 'penalite', 'Remplissage rapide', 20);\n\n  const zone = ZONES[l.client_cible];\n  if (zone && !zone.includes(String(l.code_postal || '').slice(0, 2))) add('coherence', 'verifier', 'Hors zone client', 25);\n\n  const seuil = 70;\n  score = Math.max(0, score);\n  const statut = raisons.some(r => r.niveau === 'bloquant') ? 'Rejeté'\n    : raisons.some(r => r.niveau === 'verifier') || score < seuil ? 'À vérifier' : 'OK';\n\n  return { json: { ...l, telephone_normalise: tel, score_qualite: score, statut, raisons } };\n});"
+      },
+      "id": "571001af-0f72-56a7-ae8c-bdbdb21087d9",
+      "name": "Code : règles de contrôle",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "3a371dd8-a155-46a3-b8f3-c71485f3d9de",
+              "leftValue": "={{ $json.statut }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "OK"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d946b97b-7084-57a2-a3d7-85179f78fc77",
+      "name": "IF : statut OK ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/upsert",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ inputs: [{ idProperty: 'email', id: $json.email, properties: { email: $json.email, firstname: $json.prenom, lastname: $json.nom, phone: $json.telephone_normalise, zip: $json.code_postal, thematique_lead: $json.thematique, score_qualite: $json.score_qualite, statut_leadguard: $json.statut, preuve_consentement: $json.consentement.horodatage + ' ' + $json.consentement.url_formulaire } }] }) }}",
+        "options": {}
+      },
+      "id": "61a586b9-4896-5416-b063-399159e31a17",
+      "name": "HubSpot : créer ou mettre à jour le contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Code : règles de contrôle').item.json.endpoint_client || 'https://api.client-immo-a.example/v2/leads' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ first_name: $('Code : règles de contrôle').item.json.prenom, last_name: $('Code : règles de contrôle').item.json.nom, email: $('Code : règles de contrôle').item.json.email, phone_number: $('Code : règles de contrôle').item.json.telephone_normalise, zip: $('Code : règles de contrôle').item.json.code_postal, optin_date: $('Code : règles de contrôle').item.json.consentement.horodatage, source: 'edilead', lead_id: $('Code : règles de contrôle').item.json.id }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "a003bad6-0c43-5070-8911-5e456f22ad13",
+      "name": "API client : envoyer le lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "amount": 5,
+        "unit": "minutes"
+      },
+      "id": "6910813e-a485-5319-b11c-2fe32c578e20",
+      "name": "Wait : 5 minutes",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        340
+      ],
+      "webhookId": "d02728e5-4019-5ebd-9c76-a9f3ce9cf6aa"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('API client : envoyer le lead').params.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('API client : envoyer le lead').params.jsonBody }}",
+        "options": {}
+      },
+      "id": "d21b13ff-12c5-540b-9f65-aae22eac0c13",
+      "name": "API client : nouvelle tentative",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        340
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#alertes-livraison",
+          "mode": "name"
+        },
+        "text": "=:rotating_light: Lead {{ $('Code : règles de contrôle').item.json.id }} non livré à {{ $('Code : règles de contrôle').item.json.client_cible }} après nouvelles tentatives. Code : {{ $json.error?.httpCode || 'inconnu' }}. Le lead reste en file d'attente.",
+        "otherOptions": {}
+      },
+      "id": "12e29e29-96b4-549d-acde-703bb4b96f09",
+      "name": "Alerte Slack : livraison en échec",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/tasks",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { hs_task_subject: 'Requalifier le lead ' + $json.id + ' (' + $json.statut + ')', hs_task_body: $json.raisons.map(r => r.texte).join(' ; '), hs_task_type: 'CALL', hs_timestamp: new Date().toISOString() } }) }}",
+        "options": {}
+      },
+      "id": "dca775ce-9832-5163-8f5d-27d80c09278f",
+      "name": "Requalification : créer une tâche HubSpot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        480
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook : nouveau lead": {
+      "main": [
+        [
+          {
+            "node": "Postgres : doublon 30 jours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres : doublon 30 jours": {
+      "main": [
+        [
+          {
+            "node": "Fusion lead + doublon",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusion lead + doublon": {
+      "main": [
+        [
+          {
+            "node": "Code : règles de contrôle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code : règles de contrôle": {
+      "main": [
+        [
+          {
+            "node": "IF : statut OK ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF : statut OK ?": {
+      "main": [
+        [
+          {
+            "node": "HubSpot : créer ou mettre à jour le contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Requalification : créer une tâche HubSpot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot : créer ou mettre à jour le contact": {
+      "main": [
+        [
+          {
+            "node": "API client : envoyer le lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API client : envoyer le lead": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Wait : 5 minutes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait : 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "API client : nouvelle tentative",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API client : nouvelle tentative": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Alerte Slack : livraison en échec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  },
+  "tags": [],
+  "meta": {
+    "note": "Prototype LeadGuard. Créer les identifiants HubSpot, Postgres, Slack et l'en-tête d'authentification du client dans n8n."
+  }
+}
